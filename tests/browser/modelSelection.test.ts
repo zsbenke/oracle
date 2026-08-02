@@ -938,6 +938,228 @@ const evaluateNoModelButtonExpression = (
   );
 };
 
+// Models the live 2026-08 unified Intelligence picker captured in
+// docs/gpt-56-unified-picker-dom.md: the composer pill reads a bare effort
+// label ("Pro"), the menu has NO data-testids, the effort radios are
+// Instant5.5/Medium/High/Extra High/Pro, and a "GPT-5.6 Sol" submenu trigger
+// (data-has-submenu) opens a base-model radio group (Sol/5.5/5.3/o3).
+const evaluateUnifiedIntelligencePickerExpression = async (
+  targetModel: string,
+  options: { solAlreadySelected?: boolean; pillLabel?: string } = {},
+): Promise<unknown> => {
+  const { solAlreadySelected = true, pillLabel = "Pro" } = options;
+
+  class FakeEventTarget {
+    dispatchEvent(_event: unknown): boolean {
+      return true;
+    }
+  }
+
+  class FakeMouseEvent {
+    readonly type: string;
+    readonly init?: unknown;
+
+    constructor(type: string, init?: unknown) {
+      this.type = type;
+      this.init = init;
+    }
+  }
+
+  let intelligenceMenuOpen = false;
+  let solSubmenuOpen = false;
+
+  class FakeElement extends FakeEventTarget {
+    constructor(
+      public textContent: string,
+      private readonly attributes: Record<string, string> = {},
+      private readonly children: readonly FakeElement[] = [],
+      private readonly onDispatch?: (event: unknown) => void,
+    ) {
+      super();
+    }
+
+    getAttribute(name: string): string | null {
+      return this.attributes[name] ?? null;
+    }
+
+    setAttribute(name: string, value: string): void {
+      this.attributes[name] = value;
+    }
+
+    querySelector(_selector: string): FakeElement | null {
+      return null;
+    }
+
+    querySelectorAll(_selector: string): FakeElement[] {
+      return [...this.children];
+    }
+
+    closest(selector: string): FakeElement | null {
+      if (selector.includes("role")) return this;
+      return null;
+    }
+
+    matches(selector: string): boolean {
+      if (
+        selector.includes("__composer-pill") &&
+        this.attributes.class?.includes("__composer-pill")
+      ) {
+        return true;
+      }
+      return selector.includes("aria-haspopup") && this.attributes["aria-haspopup"] === "menu";
+    }
+
+    getBoundingClientRect(): { x: number; y: number; width: number; height: number } {
+      return { x: 10, y: 10, width: 120, height: 36 };
+    }
+
+    override dispatchEvent(event: unknown): boolean {
+      this.onDispatch?.(event);
+      return super.dispatchEvent(event);
+    }
+  }
+
+  const solRadio = new FakeElement(
+    "GPT-5.6 Sol",
+    {
+      role: "menuitemradio",
+      "aria-checked": solAlreadySelected ? "true" : "false",
+      "data-state": solAlreadySelected ? "checked" : "unchecked",
+    },
+    [],
+    () => {
+      solRadio.setAttribute("aria-checked", "true");
+      solRadio.setAttribute("data-state", "checked");
+      legacy55Radio.setAttribute("aria-checked", "false");
+      legacy55Radio.setAttribute("data-state", "unchecked");
+    },
+  );
+  const legacy55Radio = new FakeElement("GPT-5.5", {
+    role: "menuitemradio",
+    "aria-checked": solAlreadySelected ? "false" : "true",
+    "data-state": solAlreadySelected ? "unchecked" : "checked",
+  });
+  const solSubmenu = new FakeElement("GPT-5.6 SolGPT-5.5GPT-5.3o3", { role: "menu" }, [
+    solRadio,
+    legacy55Radio,
+    new FakeElement("GPT-5.3", { role: "menuitemradio", "aria-checked": "false" }),
+    new FakeElement("o3", { role: "menuitemradio", "aria-checked": "false" }),
+  ]);
+  // The trigger row shows the CURRENT base model, not a fixed "GPT-5.6 Sol".
+  const solTrigger = new FakeElement(
+    solAlreadySelected ? "GPT-5.6 Sol" : "GPT-5.5",
+    {
+      role: "menuitem",
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      "data-state": "closed",
+      "data-has-submenu": "",
+    },
+    [],
+    () => {
+      solSubmenuOpen = true;
+      solTrigger.setAttribute("aria-expanded", "true");
+      solTrigger.setAttribute("data-state", "open");
+    },
+  );
+  const effortRadio = (label: string, checked: boolean) =>
+    new FakeElement(label, {
+      role: "menuitemradio",
+      "aria-checked": checked ? "true" : "false",
+      "data-state": checked ? "checked" : "unchecked",
+    });
+  const intelligenceMenu = new FakeElement(
+    "Instant5.5MediumHighExtra HighProGPT-5.6 Sol",
+    { role: "menu" },
+    [
+      effortRadio("Instant5.5", false),
+      effortRadio("Medium", false),
+      effortRadio("High", false),
+      effortRadio("Extra High", false),
+      effortRadio("Pro", true),
+      solTrigger,
+    ],
+  );
+  const modelButton: FakeElement = new FakeElement(
+    pillLabel,
+    { class: "__composer-pill", "aria-haspopup": "menu", "aria-expanded": "false" },
+    [],
+    () => {
+      intelligenceMenuOpen = true;
+    },
+  );
+
+  const expression = buildModelSelectionExpressionForTest(targetModel);
+  const documentStub = {
+    querySelector: (selector: string) => {
+      if (selector.includes("model-switcher-dropdown-button")) {
+        return null;
+      }
+      if (selector.includes("__composer-pill")) {
+        return modelButton;
+      }
+      return null;
+    },
+    querySelectorAll: (selector: string) => {
+      if (selector.includes("button.__composer-pill")) {
+        return [modelButton];
+      }
+      if (selector.includes('role="menu"') || selector.includes("data-radix")) {
+        return [
+          ...(intelligenceMenuOpen ? [intelligenceMenu] : []),
+          ...(solSubmenuOpen ? [solSubmenu] : []),
+        ];
+      }
+      return [];
+    },
+    title: "",
+    body: { innerText: "" },
+    dispatchEvent: () => true,
+  };
+  let now = 0;
+  const performanceStub = { now: () => (now += 250) };
+  const windowStub = {
+    location: { href: "https://chatgpt.com/" },
+    getComputedStyle: () => ({ display: "block", visibility: "visible" }),
+  };
+  const immediateSetTimeout = (handler: TimerHandler): number => {
+    if (typeof handler === "function") {
+      handler();
+    }
+    return 0;
+  };
+  const evaluate = new Function(
+    "document",
+    "performance",
+    "setTimeout",
+    "window",
+    "EventTarget",
+    "MouseEvent",
+    "HTMLElement",
+    `return ${expression};`,
+  ) as (
+    document: unknown,
+    performance: unknown,
+    setTimeout: unknown,
+    window: unknown,
+    EventTarget: unknown,
+    MouseEvent: unknown,
+    HTMLElement: unknown,
+  ) => unknown;
+
+  return await Promise.resolve(
+    evaluate(
+      documentStub,
+      performanceStub,
+      immediateSetTimeout,
+      windowStub,
+      FakeEventTarget,
+      FakeMouseEvent,
+      FakeElement,
+    ),
+  );
+};
+
 describe("browser model selection matchers", () => {
   it("includes explicit GPT-5.6 Sol tokens", () => {
     const { labelTokens, testIdTokens } = buildModelMatchersLiteralForTest("GPT-5.6 Sol");
@@ -981,6 +1203,18 @@ describe("browser model selection matchers", () => {
   it("verifies a GPT-5.6 Sol switch when the localized effort pill stays unchanged", async () => {
     await expect(
       evaluateIntelligenceModelSelectionExpression("GPT-5.6 Sol", "极速", true, true, "5.5", true),
+    ).resolves.toEqual({ status: "switched", label: "GPT-5.6 Sol" });
+  });
+
+  it("accepts GPT-5.6 Sol already selected under the unified picker's Pro effort pill", async () => {
+    await expect(
+      evaluateUnifiedIntelligencePickerExpression("GPT-5.6 Sol", { solAlreadySelected: true }),
+    ).resolves.toEqual({ status: "already-selected", label: "GPT-5.6 Sol" });
+  });
+
+  it("switches to GPT-5.6 Sol via the unified picker's base-model submenu", async () => {
+    await expect(
+      evaluateUnifiedIntelligencePickerExpression("GPT-5.6 Sol", { solAlreadySelected: false }),
     ).resolves.toEqual({ status: "switched", label: "GPT-5.6 Sol" });
   });
 

@@ -1045,6 +1045,60 @@ function buildModelSelectionExpression(
       }
       return bestMatch;
     };
+    // GPT-5.6's unified Intelligence picker lists effort radios (Instant 5.5 ..
+    // Pro) next to a base-model submenu trigger marked with data-has-submenu.
+    // The trigger's label shows the CURRENT base model ("GPT-5.6 Sol" today,
+    // whatever was picked last otherwise) and its submenu holds base-model
+    // radios (GPT-5.6 Sol, GPT-5.5, GPT-5.3, o3). In that layout a bare "Pro"
+    // composer pill is the effort level of the current base model, not the
+    // GPT-5.5 Pro model, so a checked base-model radio in the submenu is
+    // authoritative even while the pill keeps reading "Pro". Effort-tier
+    // targets (Pro/Thinking/Instant) stay on the existing paths: the tier
+    // radios are handled by the thinking-time step, not model selection.
+    const wantsUnifiedBaseModel =
+      desiredVersion === '5-6' && !wantsPro && !wantsThinking && !wantsInstant;
+    const findUnifiedBaseModelTrigger = () => {
+      for (const menu of queryPickerMenus()) {
+        for (const node of Array.from(menu.querySelectorAll(${menuItemLiteral}))) {
+          if (node?.getAttribute?.('data-has-submenu') === null) continue;
+          return node;
+        }
+      }
+      return null;
+    };
+    const findUnifiedBaseModelRadio = () => {
+      for (const menu of queryPickerMenus()) {
+        for (const node of Array.from(menu.querySelectorAll(${menuItemLiteral}))) {
+          if (node?.getAttribute?.('aria-haspopup') === 'menu') continue;
+          if (node?.getAttribute?.('data-has-submenu') !== null) continue;
+          const text = normalizeText(node?.textContent ?? '');
+          if (!text || labelHasProWord(text)) continue;
+          if (versionFromLabel(text) !== desiredVersion) continue;
+          if (desiredModelVariant && !text.split(' ').includes(desiredModelVariant)) continue;
+          return node;
+        }
+      }
+      return null;
+    };
+    const resolveUnifiedBaseModelSelection = () => {
+      if (!wantsUnifiedBaseModel) return null;
+      const trigger = findUnifiedBaseModelTrigger();
+      if (!trigger) return null;
+      const radio = findUnifiedBaseModelRadio();
+      if (!radio) {
+        openSubmenuOption(trigger);
+        return 'pending';
+      }
+      if (optionIsSelected(radio)) {
+        return {
+          status: clickedTargetOption ? 'switched' : 'already-selected',
+          label: (radio.textContent ?? '').trim() || PRIMARY_LABEL,
+        };
+      }
+      clickedTargetOption = true;
+      dispatchClickSequence(radio);
+      return 'pending';
+    };
     const waitForTargetSelection = (previousButtonLabel, previousComposerSignal) => new Promise((resolve) => {
       const waitStart = performance.now();
       const check = () => {
@@ -1146,6 +1200,16 @@ function buildModelSelectionExpression(
           await openDelay();
         }
         ensureMenuOpen();
+        const unifiedSelection = resolveUnifiedBaseModelSelection();
+        if (unifiedSelection === 'pending') {
+          setTimeout(attempt, REOPEN_INTERVAL_MS / 2);
+          return;
+        }
+        if (unifiedSelection) {
+          closeMenu();
+          resolve(unifiedSelection);
+          return;
+        }
         const match = findBestOption();
         if (match) {
           if (

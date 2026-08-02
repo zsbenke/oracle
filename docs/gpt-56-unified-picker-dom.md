@@ -15,23 +15,23 @@ Composer pill (opens the picker):
 
 Intelligence menu (radix, **no `data-testid` on the menu or any item** — every `model-switcher-*` testid is gone):
 
-| role | text | attributes |
-|---|---|---|
-| menuitemradio | `Instant5.5` | `aria-checked=false` |
-| menuitemradio | `Medium` | `aria-checked=false` |
-| menuitemradio | `High` | `aria-checked=false` |
-| menuitemradio | `Extra High` | `aria-checked=false` |
-| menuitemradio | `Pro` | `aria-checked=true` |
-| menuitem | `GPT-5.6 Sol` | `aria-haspopup=menu`, `data-has-submenu=""`, `data-state=closed` |
+| role          | text          | attributes                                                       |
+| ------------- | ------------- | ---------------------------------------------------------------- |
+| menuitemradio | `Instant5.5`  | `aria-checked=false`                                             |
+| menuitemradio | `Medium`      | `aria-checked=false`                                             |
+| menuitemradio | `High`        | `aria-checked=false`                                             |
+| menuitemradio | `Extra High`  | `aria-checked=false`                                             |
+| menuitemradio | `Pro`         | `aria-checked=true`                                              |
+| menuitem      | `GPT-5.6 Sol` | `aria-haspopup=menu`, `data-has-submenu=""`, `data-state=closed` |
 
 Hovering the `GPT-5.6 Sol` trigger (`data-state` → `open`, `aria-expanded=true`) mounts a second `role=menu` containing **base-model radios**:
 
-| role | text | attributes |
-|---|---|---|
-| menuitemradio | `GPT-5.6 Sol` | `aria-checked=true` |
-| menuitemradio | `GPT-5.5` | `aria-checked=false` |
-| menuitemradio | `GPT-5.3` | `aria-checked=false` |
-| menuitemradio | `o3` | `aria-checked=false` |
+| role          | text          | attributes           |
+| ------------- | ------------- | -------------------- |
+| menuitemradio | `GPT-5.6 Sol` | `aria-checked=true`  |
+| menuitemradio | `GPT-5.5`     | `aria-checked=false` |
+| menuitemradio | `GPT-5.3`     | `aria-checked=false` |
+| menuitemradio | `o3`          | `aria-checked=false` |
 
 ## Semantics change
 
